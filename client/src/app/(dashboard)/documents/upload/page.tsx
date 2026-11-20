@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -18,9 +19,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useUploadPDFFile } from "@/hooks/use-documents";
-import { MAX_FILE_SIZE_BYTES } from "@/constants/app.constants";
+import { MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from "@/constants/app.constants";
+import { getErrorMessage } from "@/lib/utils";
 
 export default function UploadDocumentPage() {
+  const router = useRouter();
   const { mutate, isPending } = useUploadPDFFile();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -30,13 +33,13 @@ export default function UploadDocumentPage() {
     if (selectedFile) {
       mutate(selectedFile,{
         onSuccess:(data) => {
-          toast.success("Document uploaded successfully")
+          toast.success("Document processed. You can ask questions now.")
+          router.push(`/documents/${data.id}/ask`)
         },
         onError:(error) => {
-          toast.error("Failed to upload document")
+          toast.error(getErrorMessage(error))
         }
       });
-      console.log("is Success");
     }
   }
 
@@ -50,7 +53,7 @@ export default function UploadDocumentPage() {
     }
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      return "File size must not exceed 20 MB.";
+      return `File size must not exceed ${MAX_FILE_SIZE_MB} MB.`;
     }
 
     if (!file.name.toLowerCase().endsWith(".pdf")) {
@@ -254,20 +257,21 @@ export default function UploadDocumentPage() {
             {/* Non-functional action */}
             <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-muted-foreground">
-                {!selectedFile
-                  ? "Select a file to preview your upload."
-                  : `${selectedFile.name} selected. Upload is not enabled yet.`}
+                {isPending
+                  ? "Reading and indexing your document. Large PDFs can take up to a minute…"
+                  : !selectedFile
+                    ? "Select a PDF to upload."
+                    : `${selectedFile.name} selected.`}
               </p>
 
               <button
                 type="button"
-                disabled={isPending}
+                disabled={isPending || !selectedFile}
                 onClick={uploadFile}
-                title="Upload functionality will be added later"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground"
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Upload className="h-4 w-4" />
-                {isPending ? "Uploading...." : "Upload"}
+                {isPending ? "Processing…" : "Upload"}
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -317,8 +321,9 @@ export default function UploadDocumentPage() {
             <div className="mt-4 flex items-start gap-2 rounded-xl bg-muted/50 p-3">
               <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               <p className="text-xs leading-5 text-muted-foreground">
-                This screen is a UI preview. Selected files remain in your
-                browser session and are not sent to a server.
+                Uploaded files are stored with your account. Their text is
+                processed by Google Gemini to index the document and answer
+                your questions.
               </p>
             </div>
           </section>

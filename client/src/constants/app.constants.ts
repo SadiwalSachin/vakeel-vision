@@ -41,8 +41,9 @@ export const ACCEPTED_FILE_TYPES = {
   "application/pdf": [".pdf"],
 };
 
-/** Max upload file size: 20 MB */
-export const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024;
+/** Max upload file size: 10 MB — must match MAX_UPLOAD_SIZE_BYTES on the server */
+export const MAX_FILE_SIZE_MB = 10;
+export const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 /** Default Q&A top_k value */
 export const DEFAULT_TOP_K = 5;

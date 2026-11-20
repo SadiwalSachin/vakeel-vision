@@ -1,26 +1,31 @@
+import logging
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
 from sqlmodel import Session, select
 
 from app.db.dependencies import get_session
 from app.models import Document, User
-from app.models.chunk_embedding import ChunkEmbedding
 from app.schemas.document import DocumentCreate, DocumentRead, DocumentUpdate, DocumentTextCreate, AskDocumentRequest
 
-from pathlib import Path
-from app.services.document_storage import (UPLOAD_DIR,save_upload_file,delete_uploaded_file)
-
+from app.services.document_storage import save_upload_file, delete_uploaded_file
 from app.services.document_content import save_extracted_content
-from app.services.document_processing import extract_stored_pdf
+from app.services.document_processing import process_stored_pdf
+from app.services.document_indexing import embed_chunks, save_document_chunks, delete_document_index
+from app.services.langchain_pdf_processing import chunk_text
 from app.services.text_preprocessing import normalize_document_text
-from app.services.document_processing import prepare_stored_pdf_chunks
-from app.services.embedding_service import generate_document_embedding
-from app.services.embedding_service import generate_query_embedding
+from app.services.embedding_service import AI_SERVICE_ERRORS, generate_query_embedding
 from app.services.retrieval_service import retrieve_relavant_chunk
 from app.services.analysis_service import generate_answer
 
 from app.models.documet_content import DocumentContent
-from app.models.document_chunk import DocumentChunk
 from app.schemas.documet_content import DocumentContentRead
+
+logger = logging.getLogger(__name__)
+
+AI_UNAVAILABLE_DETAIL = (
+    "The AI service is temporarily unavailable. Please try again in a moment."
+)
 
 from app.api.dependencies.auth import get_current_user
 
@@ -137,16 +142,8 @@ def delete_document(
     storage_key = document.storage_key
 
     try:
-        # Delete extracted content before deleting the parent document.
-        content_statement = select(DocumentContent).where(
-            DocumentContent.document_id == document_id
-        )
-        content = session.exec(content_statement).first()
-
-        if content is not None:
-            session.delete(content)
-            session.flush()
-
+        # Delete embeddings, chunks and content before the parent document.
+        delete_document_index(session=session, document_id=document_id)
         session.delete(document)
         session.commit()
 
@@ -161,7 +158,7 @@ def delete_document(
     
 
 @router.post("/upload",response_model=DocumentRead,status_code=status.HTTP_201_CREATED)
-async def upload_pdf(
+def upload_pdf(
     file: UploadFile = File(...),
     session: Session = Depends(get_session),
     current_user: User = Depends(get_current_user),
@@ -176,18 +173,14 @@ async def upload_pdf(
     storage_key = None
     
     try:
-        # Save the file using the size-limited storage service.
-        # 1. Save the uploaded file to persistent local storage.
-        storage_key , file_size = await save_upload_file(file)
-        
-        # 2. Extract text before creating database records.
-        
-        extract_text, page_count = extract_stored_pdf(storage_key=storage_key)
-        chunks = prepare_stored_pdf_chunks(storage_key=storage_key)
-        
+        # 1. Save the upload with size and PDF-signature checks.
+        storage_key, file_size = save_upload_file(file)
+
+        # 2. Parse the PDF once: full text, page count and page-aware chunks.
+        processed = process_stored_pdf(storage_key=storage_key)
+
         # Reject PDFs that contain no extractable text for now.
-        
-        if not extract_text.strip():
+        if not processed.text or not processed.chunks:
             raise HTTPException(
              status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(
@@ -195,76 +188,56 @@ async def upload_pdf(
                     "The PDF may be scanned or image-based."
                 ),   
             )
-            
-        # 3. Stage the document metadata.
-        # Create the corresponding database record.
+
+        # 3. Embed all chunks in batches BEFORE touching the database,
+        #    so slow API calls never hold a transaction open.
+        embeddings = embed_chunks(processed.chunks)
+
+        # 4. Persist document, content, chunks and embeddings in one transaction.
         document = Document(
             filename=Path(file.filename).name,
             source_type="pdf",
             content_type=file.content_type,
             file_size_bytes=file_size,
             storage_key=storage_key,
-            status="uploaded",
+            status="processed",
             user_id=current_user.id
         )
-        
+
         session.add(document)
         session.flush()
-        
-        # 4. Stage extracted content linked to the document.
+
         save_extracted_content(
             session=session,
             document_id=document.id,
-            extracted_text=extract_text,
-            page_count=page_count
+            extracted_text=processed.text,
+            page_count=processed.page_count
         )
-        
-        chunk_records = [
-            DocumentChunk(
-                document_id=document.id,
-                chunk_index=index,
-                text=chunk.page_content,
-                page_number=(
-                    chunk.metadata["page"] + 1
-                    if isinstance(chunk.metadata.get("page"),int)
-                    else None
-                ),
-                start_index=chunk.metadata.get("start_index")
-            ) for index,chunk in enumerate(chunks)
-        ]
-        
-        session.add_all(chunk_records)
-        session.flush()
-        
-        embedding_records = []
-        
-        for chunk_record in chunk_records:
-            embedding = generate_document_embedding(chunk_record.text)
-            
-            embedding_records.append(
-                ChunkEmbedding(
-                    chunk_id=chunk_record.id,
-                    model_name="gemini-embedding-2",
-                    model_version="1536",
-                    embedding=embedding
-                )
-            )
-            
-        session.add_all(embedding_records)
-        
+
+        save_document_chunks(
+            session=session,
+            document_id=document.id,
+            chunks=processed.chunks,
+            embeddings=embeddings,
+        )
+
         session.commit()
         session.refresh(document)
-        
+
         return document
-    
-    except Exception:
+
+    except AI_SERVICE_ERRORS as exc:
         session.rollback()
-        
-        # Avoid leaving an orphaned file if database persistence fails.
         if storage_key:
             delete_uploaded_file(storage_key=storage_key)
-        raise
-    
+        logger.exception("Embedding failed during PDF upload")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=AI_UNAVAILABLE_DETAIL,
+        ) from exc
+
+    # ValueError must be caught before Exception, otherwise this branch is unreachable.
+    # It covers unreadable/encrypted PDFs raised by the extraction services.
     except ValueError as exc:
         session.rollback()
         
@@ -337,7 +310,20 @@ def create_text_document(
             detail="Filename and document text cannot be blank.",
         )
     
-        
+
+    # Chunk and embed before the transaction, same as PDFs, so text documents
+    # can be questioned too.
+    chunks = chunk_text(extracted_text)
+
+    try:
+        embeddings = embed_chunks(chunks)
+    except AI_SERVICE_ERRORS as exc:
+        logger.exception("Embedding failed for text document")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=AI_UNAVAILABLE_DETAIL,
+        ) from exc
+
     document = Document(
         filename=file_name,
         source_type="text",
@@ -346,23 +332,30 @@ def create_text_document(
         status="processed",
         user_id=current_user.id
     )
-    
+
     try:
         session.add(document)
         session.flush()
-        
+
         save_extracted_content(
             session=session,
             document_id=document.id,
             extracted_text=extracted_text,
             page_count=None
         )
-        
+
+        save_document_chunks(
+            session=session,
+            document_id=document.id,
+            chunks=chunks,
+            embeddings=embeddings,
+        )
+
         session.commit()
         session.refresh(document)
-        
+
         return document
-    
+
     except Exception:
         session.rollback()
         raise
@@ -389,34 +382,39 @@ def ask_document(
             detail="Document not found.",
         )
         
-    # 2. Emebed the user's question
-    
-    query_embeddings = generate_query_embedding(payload.question)
-    
-    # 3. Retrieve the most relavent chunks from this document
-    
-    retrieved_chunks = retrieve_relavant_chunk(
-        session=session,
-        document_id=document_id,
-        query_embedding=query_embeddings,
-        limit=payload.top_k
-    )
-    
-    if not retrieved_chunks:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "No embedded chunks were found for this document. "
-                "Ensure the document has been processed and indexed."
-            ),
+    try:
+        # 2. Embed the user's question.
+        query_embeddings = generate_query_embedding(payload.question)
+
+        # 3. Retrieve the most relevant chunks from this document.
+        retrieved_chunks = retrieve_relavant_chunk(
+            session=session,
+            document_id=document_id,
+            query_embedding=query_embeddings,
+            limit=payload.top_k
         )
-        
-    # 4. Generate an answer grounded in retrieved evidence.
-    
-    answer = generate_answer(
-        question=payload.question,
-        retrieved_chunks=retrieved_chunks
-    )
+
+        if not retrieved_chunks:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "No embedded chunks were found for this document. "
+                    "Ensure the document has been processed and indexed."
+                ),
+            )
+
+        # 4. Generate an answer grounded in retrieved evidence.
+        answer = generate_answer(
+            question=payload.question,
+            retrieved_chunks=retrieved_chunks
+        )
+
+    except AI_SERVICE_ERRORS as exc:
+        logger.exception("AI call failed while answering a question")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=AI_UNAVAILABLE_DETAIL,
+        ) from exc
     
  # 5. Return the answer with traceable source references.
     sources = []

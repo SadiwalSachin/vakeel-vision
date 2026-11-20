@@ -10,8 +10,12 @@ CHUNK_SIZE = 1024 * 1024
  
 # It takes a file sent by a user, checks its size, and saves it safely to your server's disk using a randomly generated unique name.
 
-async def save_upload_file(upload:UploadFile) -> tuple[str,int]:
-    """Save an upload safely and return its storage key and file size."""
+def save_upload_file(upload:UploadFile) -> tuple[str,int]:
+    """Save an upload safely and return its storage key and file size.
+
+    Synchronous on purpose: it's called from a sync route, which FastAPI
+    runs in a worker thread, so the blocking disk I/O doesn't stall the event loop.
+    """
     
     UPLOAD_DIR.mkdir(parents=True,exist_ok=True)
     
@@ -23,7 +27,7 @@ async def save_upload_file(upload:UploadFile) -> tuple[str,int]:
     try:
         with destination.open("wb") as output_file:
             while True:
-                chunk = await upload.read(CHUNK_SIZE)
+                chunk = upload.file.read(CHUNK_SIZE)
                 
                 if not chunk:
                     break
@@ -59,8 +63,10 @@ async def save_upload_file(upload:UploadFile) -> tuple[str,int]:
 
     
     except Exception:
+        # Remove the partial or invalid file, then surface the original error.
         destination.unlink(missing_ok=True)
-        
+        raise
+
         
 def delete_uploaded_file(storage_key:str)-> None:
     """Delete a stored upload using its storage key."""
@@ -71,8 +77,8 @@ def delete_uploaded_file(storage_key:str)-> None:
     
     # Prevent a storage key from targeting files outside the upload directory.
     
-    if file_path.parent != storage_key:
-        raise ValueError("Invalid storage key")
+    if file_path.parent != storage_root:
+        raise ValueError("Invalid storage key.")
     
     file_path.unlink(missing_ok=True)
                  

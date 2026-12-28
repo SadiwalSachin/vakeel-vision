@@ -54,8 +54,10 @@ apiClient.interceptors.response.use(
     // Check if error is 401 Unauthorized and the request hasn't already been retried
     const isUnauthorized = error.response?.status === 401;
     const isRefreshRoute = originalRequest.url?.includes(API_ROUTES.auth.refresh);
+    // A 401 from login means wrong credentials, not an expired session.
+    const isLoginRoute = originalRequest.url?.includes(API_ROUTES.auth.login);
 
-    if (!isUnauthorized || originalRequest._retried || isRefreshRoute) {
+    if (!isUnauthorized || originalRequest._retried || isRefreshRoute || isLoginRoute) {
       return Promise.reject(error);
     }
 

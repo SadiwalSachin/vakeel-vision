@@ -19,7 +19,8 @@ import {
   Plus,
 } from "lucide-react";
 import { useDocumentsList } from "@/hooks/use-documents";
-import { DocumentStatus,Document } from "@/types/document.types";
+import { Document } from "@/types/document.types";
+import { getDocumentUiStatus, type DocumentUiStatus } from "@/lib/document-status";
 
 const STATUS_CONFIG = {
   ready: {
@@ -43,9 +44,8 @@ export default function DocumentsPage() {
 
   const {data:documents = []} = useDocumentsList()
 
-  console.log("documetns",documents)
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | DocumentStatus>("all");
+  const [filter, setFilter] = useState<"all" | DocumentUiStatus>("all");
 
   const filteredDocuments = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -58,14 +58,18 @@ export default function DocumentsPage() {
         document?.summary?.toLowerCase().includes(query);
 
       const matchesFilter =
-        filter === "all" || document.status === filter;
+        filter === "all" || getDocumentUiStatus(document.status) === filter;
 
       return matchesSearch && matchesFilter;
     });
   }, [documents, search, filter]);
 
   const readyCount = documents.filter(
-    (document:Document) => document.status === "analyzed"
+    (document:Document) => getDocumentUiStatus(document.status) === "ready"
+  ).length;
+
+  const processingCount = documents.filter(
+    (document:Document) => getDocumentUiStatus(document.status) === "processing"
   ).length;
 
   return (
@@ -109,9 +113,7 @@ export default function DocumentsPage() {
         <SummaryCard
           icon={<Clock3 className="h-5 w-5" />}
           label="Being processed"
-          value={documents
-            .filter((document:Document) => document.status === "uploaded")
-            .length.toString()}
+          value={processingCount.toString()}
           description="Analysis in progress"
         />
       </section>
@@ -135,7 +137,7 @@ export default function DocumentsPage() {
             <select
               value={filter}
               onChange={(event) =>
-                setFilter(event.target.value as "all" | DocumentStatus)
+                setFilter(event.target.value as "all" | DocumentUiStatus)
               }
               aria-label="Filter documents by status"
               className="min-w-32 bg-transparent text-sm outline-none"
@@ -166,6 +168,10 @@ export default function DocumentsPage() {
           {filteredDocuments.length > 0 ? (
             <div className="divide-y divide-border">
               {filteredDocuments.map((document) => {
+                const uiStatus = getDocumentUiStatus(document.status);
+                const status = STATUS_CONFIG[uiStatus];
+                const StatusIcon = status.icon;
+
                 return (
                   <article
                     key={document.id}
@@ -182,16 +188,14 @@ export default function DocumentsPage() {
                             {document.filename || "Untitled document"}
                           </h3>
                           <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium `}
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${status.className}`}
                           >
-                            {/* <StatusIcon
+                            <StatusIcon
                               className={`h-3.5 w-3.5 ${
-                                document.status === "uploaded"
-                                  ? "animate-spin"
-                                  : ""
+                                uiStatus === "processing" ? "animate-spin" : ""
                               }`}
                             />
-                            {status.label} */}
+                            {status.label}
                           </span>
                         </div>
 
@@ -210,7 +214,7 @@ export default function DocumentsPage() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2 lg:pl-5">
-                      {document.status === "analyzed" ? (
+                      {uiStatus === "ready" ? (
                         <Link
                           href={`/documents/${document.id}/ask`}
                           className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
@@ -219,7 +223,7 @@ export default function DocumentsPage() {
                           Ask document
                           <ArrowUpRight className="h-3.5 w-3.5" />
                         </Link>
-                      ) : document.status === "pending" ? (
+                      ) : uiStatus === "processing" ? (
                         <button
                           type="button"
                           disabled

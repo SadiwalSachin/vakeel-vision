@@ -17,7 +17,7 @@ jobs:
   deploy:
     name: Deploy to AWS EC2
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Configure SSH
@@ -43,7 +43,7 @@ jobs:
             -o StrictHostKeyChecking=yes \
             "$EC2_USER@$EC2_HOST" \
             'set -eu
-            cd /mnt/data/projects/vakeel-vision
+            cd /home/ubuntu/vakeel-vision
 
             echo "Fetching latest production branch..."
             git fetch origin feature/production-deployment
@@ -68,7 +68,10 @@ jobs:
             fi
 
             echo "Building and starting application..."
-            sudo docker compose -f docker-compose.prod.yml up -d --build
+            # Build one image at a time so a small instance does not run out of memory.
+            sudo docker compose -f docker-compose.prod.yml build api
+            sudo docker compose -f docker-compose.prod.yml build client
+            sudo docker compose -f docker-compose.prod.yml up -d
 
             echo "Waiting for API health check..."
 

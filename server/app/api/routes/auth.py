@@ -167,12 +167,6 @@ def login_user(
             detail="Invalid email or password.", 
         )
         
-    if not user.is_email_verified:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Please verify your email before logging in.",
-        )
-        
     identify_statement = select(AuthIdentity).where(
         AuthIdentity.user_id == user.id,
         AuthIdentity.provider == "password"
@@ -191,7 +185,15 @@ def login_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
-        
+
+    # Check account state only after the password is verified,
+    # so these responses don't reveal which emails are registered.
+    if not user.is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email before logging in.",
+        )
+
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

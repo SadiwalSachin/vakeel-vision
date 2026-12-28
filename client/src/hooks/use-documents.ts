@@ -31,6 +31,20 @@ export function useDocument(id: number | string | undefined) {
   });
 }
 
+export function useDeleteDocument() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: number | string) => documentService.deleteDocument(id),
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: QUERY_KEYS.documents.detail(id) });
+      return queryClient.invalidateQueries({
+        queryKey: QUERY_KEYS.documents.list(),
+      });
+    },
+  });
+}
+
 export function useAskDocument(id: number | string) {
   return useMutation({
     mutationFn: (payload: Omit<AskDocumentRequest, "top_k"> & { top_k?: number }) =>

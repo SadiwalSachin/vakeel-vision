@@ -77,7 +77,9 @@ export default function UploadDocumentPage() {
   const handleFileChange = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
-    const file = event.currentTarget?.files?.[0];
+    // React clears event.currentTarget once this function awaits.
+    const input = event.currentTarget;
+    const file = input.files?.[0];
 
     if (!file) {
       toast.error("No file selected");
@@ -87,6 +89,7 @@ export default function UploadDocumentPage() {
     setSelectedFile(undefined);
 
     const validationError = await validatePdfFile(file);
+    input.value = ""; // Lets the same file be chosen again.
 
     if (validationError) {
       toast.error(validationError);
@@ -94,7 +97,6 @@ export default function UploadDocumentPage() {
     }
 
     setSelectedFile(file);
-    event.currentTarget.value = "";
   };
 
   const formatSize = (bytes: number) => {

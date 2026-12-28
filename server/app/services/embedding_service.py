@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+import httpx
 from google.genai import errors as genai_errors
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_google_genai._common import GoogleGenerativeAIError
@@ -17,9 +18,14 @@ EMBEDDING_MODEL_VERSION = str(EMBEDDING_DIMENSIONS)
 # The Gemini API accepts at most 100 texts per embedding request.
 EMBEDDING_BATCH_SIZE = 100
 
-# Every error the Gemini SDK / LangChain wrapper raises for API failures.
+# Every error the Gemini SDK / LangChain wrapper raises for API failures,
+# including timeouts and dropped connections.
 # Routes catch this to return a clean 502 instead of a 500.
-AI_SERVICE_ERRORS = (GoogleGenerativeAIError, genai_errors.APIError)
+AI_SERVICE_ERRORS = (
+    GoogleGenerativeAIError,
+    genai_errors.APIError,
+    httpx.TransportError,
+)
 
 # Retry transient API failures (rate limits, timeouts) with exponential backoff.
 _retry_transient = retry(

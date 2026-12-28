@@ -1,6 +1,45 @@
+import logging
 import os
 
 from langchain_google_genai import ChatGoogleGenerativeAI
+
+from app.services.embedding_service import AI_SERVICE_ERRORS
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_CHAT_MODEL = "gemini-3.8-flash"
+DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+
+# Seconds to wait for one model reply before giving up on it.
+CHAT_TIMEOUT_SECONDS = 20
+
+
+def _invoke_model(prompt: str):
+    """Ask the main model once, then a lighter one if it is busy or slow."""
+    main_model = os.getenv("GEMINI_CHAT_MODEL") or DEFAULT_CHAT_MODEL
+    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL") or DEFAULT_FALLBACK_MODEL
+
+    try:
+        return ChatGoogleGenerativeAI(
+            model=main_model,
+            temperature=0.2,
+            timeout=CHAT_TIMEOUT_SECONDS,
+            max_retries=1,  # One attempt, no retries.
+        ).invoke(prompt)
+    except AI_SERVICE_ERRORS as exc:
+        logger.warning(
+            "%s failed (%s); using %s",
+            main_model,
+            type(exc).__name__,
+            fallback_model,
+        )
+
+    return ChatGoogleGenerativeAI(
+        model=fallback_model,
+        temperature=0.2,
+        timeout=CHAT_TIMEOUT_SECONDS,
+        max_retries=2,
+    ).invoke(prompt)
 
 
 def generate_answer(
@@ -60,12 +99,7 @@ User's question:
 {question}
 """
 
-    model = ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_CHAT_MODEL", "gemini-3.8-flash") or "gemini-3.8-flash",
-        temperature=0.2,
-    )
-
-    response = model.invoke(prompt)
+    response = _invoke_model(prompt)
     content = response.content
 
     if isinstance(content, str):

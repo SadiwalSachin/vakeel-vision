@@ -33,6 +33,10 @@ export const documentService = {
     return data;
   },
 
+  deleteDocument: async (id: number | string): Promise<void> => {
+    await apiClient.delete(API_ROUTES.documents.delete(id));
+  },
+
   askDocument: async (
     id: number | string,
     payload: AskDocumentRequest

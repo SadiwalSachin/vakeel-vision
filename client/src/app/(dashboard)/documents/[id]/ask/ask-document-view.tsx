@@ -17,6 +17,7 @@ import {
   SendHorizontal,
 } from "lucide-react";
 
+import { AnswerMarkdown } from "@/components/answer-markdown";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -313,7 +314,7 @@ function ExchangeView({
 
         {exchange.status === "done" && (
           <>
-            <p className="whitespace-pre-wrap text-sm leading-7">{exchange.answer}</p>
+            <AnswerMarkdown>{exchange.answer ?? ""}</AnswerMarkdown>
             {exchange.sources && exchange.sources.length > 0 && (
               <SourceList sources={exchange.sources} />
             )}

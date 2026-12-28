@@ -17,6 +17,7 @@ import {
 
 import { APP_NAME, APP_TAGLINE } from "@/constants/app.constants";
 
+import { LogoutButton } from "@/components/layout/logout-button";
 import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
 
@@ -174,6 +175,7 @@ export default function DashboardLayout({
                 Your legal document workspace
               </p>
             </div>
+            <LogoutButton />
             {/* 
             <div className="flex items-center gap-2 sm:gap-4">
               <div className="hidden h-10 w-64 items-center gap-2 rounded-lg border border-border bg-card px-3 lg:flex">

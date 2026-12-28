@@ -48,12 +48,16 @@ export function useLogin() {
   });
 }
 
-/** POST /auth/logout — clears the token and all cached queries */
+/**
+ * POST /auth/logout — clears the token and all cached queries.
+ * Only on success: if the server never ended the session, the refresh cookie
+ * would sign the user straight back in.
+ */
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: authService.logout,
-    onSettled: () => {
+    onSuccess: () => {
       localStorage.removeItem(ACCESS_TOKEN_KEY);
       qc.clear();
     },

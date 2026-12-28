@@ -19,6 +19,8 @@ connect_args = (
 engine = create_engine(
     url=DATABASE_URL,
     connect_args=connect_args,
+    # The hosted database closes idle connections; check one before reusing it.
+    pool_pre_ping=True,
     echo=False
 )
 

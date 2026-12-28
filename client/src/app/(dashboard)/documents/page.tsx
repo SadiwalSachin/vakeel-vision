@@ -7,7 +7,6 @@ import {
   Search,
   Upload,
   MessageSquareText,
-  MoreHorizontal,
   Clock3,
   CheckCircle2,
   AlertCircle,
@@ -18,6 +17,7 @@ import {
   Sparkles,
   Plus,
 } from "lucide-react";
+import { DeleteDocumentButton } from "@/components/delete-document-button";
 import { useDocumentsList } from "@/hooks/use-documents";
 import { Document } from "@/types/document.types";
 import { getDocumentUiStatus, type DocumentUiStatus } from "@/lib/document-status";
@@ -246,17 +246,10 @@ export default function DocumentsPage() {
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        aria-label={`More actions for ${document.filename}`}
-                        title="More actions"
-                        onClick={() =>
-                          alert(`Add document actions for ${document.filename}`)
-                        }
-                        className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      >
-                        <MoreHorizontal className="h-5 w-5" />
-                      </button>
+                      <DeleteDocumentButton
+                        id={document.id}
+                        filename={document.filename || "Untitled document"}
+                      />
                     </div>
                   </article>
                 );

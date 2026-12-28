@@ -71,6 +71,10 @@ jobs:
             # Build one image at a time so a small instance does not run out of memory.
             sudo docker compose -f docker-compose.prod.yml build api
             sudo docker compose -f docker-compose.prod.yml build client
+            # Migrate before switching over, so a failed migration keeps the old app running.
+            echo "Running database migrations..."
+            sudo docker compose -f docker-compose.prod.yml run --rm -T api python -m alembic upgrade head
+
             sudo docker compose -f docker-compose.prod.yml up -d
 
             echo "Waiting for API health check..."

@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
-from sqlmodel import Session, select
+from sqlmodel import Session, delete, select
 
 from app.db.dependencies import get_session
-from app.models import Document, User
+from app.models import AnalysisFinding, Document, DocumentAnalysis, User
 from app.models.chunk_embedding import ChunkEmbedding
 from app.schemas.document import DocumentCreate, DocumentRead, DocumentUpdate, DocumentTextCreate, AskDocumentRequest
 
@@ -137,6 +137,30 @@ def delete_document(
     storage_key = document.storage_key
 
     try:
+        # Foreign keys do not cascade, so delete child rows before their parents.
+        chunk_ids = select(DocumentChunk.id).where(
+            DocumentChunk.document_id == document_id
+        )
+        analysis_ids = select(DocumentAnalysis.id).where(
+            DocumentAnalysis.document_id == document_id
+        )
+        session.exec(
+            delete(ChunkEmbedding).where(ChunkEmbedding.chunk_id.in_(chunk_ids))
+        )
+        session.exec(
+            delete(DocumentChunk).where(DocumentChunk.document_id == document_id)
+        )
+        session.exec(
+            delete(AnalysisFinding).where(
+                AnalysisFinding.analysis_id.in_(analysis_ids)
+            )
+        )
+        session.exec(
+            delete(DocumentAnalysis).where(
+                DocumentAnalysis.document_id == document_id
+            )
+        )
+
         # Delete extracted content before deleting the parent document.
         content_statement = select(DocumentContent).where(
             DocumentContent.document_id == document_id

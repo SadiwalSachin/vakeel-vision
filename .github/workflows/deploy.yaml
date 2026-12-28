@@ -50,6 +50,23 @@ jobs:
             git checkout feature/production-deployment
             git reset --hard origin/feature/production-deployment
 
+            # Everything lives on one 20 GB root volume, so clean up before building.
+            # This never removes Docker volumes, so uploaded PDFs are safe.
+            echo "Cleaning up old images and build cache..."
+            sudo docker image prune -f || true
+            # Older Docker versions use --keep-storage instead.
+            sudo docker builder prune -f --max-used-space 3GB \
+              || sudo docker builder prune -f --keep-storage 3GB \
+              || true
+
+            df -h /
+            free_mb=$(df -m --output=avail / | tail -n 1 | tr -d " ")
+            if [ "$free_mb" -lt 3072 ]; then
+              echo "ERROR: Less than 3 GB free on the root volume. Deployment stopped."
+              sudo docker system df
+              exit 1
+            fi
+
             echo "Building and starting application..."
             sudo docker compose -f docker-compose.prod.yml up -d --build
 

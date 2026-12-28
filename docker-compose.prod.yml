@@ -11,6 +11,17 @@ services:
 
     environment:
       COOKIE_SECURE: "true"
+      UPLOAD_DIR: /app/uploads
+
+    # Keep uploaded PDFs when the container is recreated.
+    volumes:
+      - uploads_data:/app/uploads
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
     ports:
       - "127.0.0.1:8000:8000"
@@ -28,6 +39,12 @@ services:
 
     restart: unless-stopped
 
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
     ports:
       - "127.0.0.1:3000:3000"
 
@@ -37,3 +54,6 @@ services:
 networks:
   vakeel-network:
     driver: bridge
+
+volumes:
+  uploads_data:

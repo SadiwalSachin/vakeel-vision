@@ -60,6 +60,7 @@ async def save_upload_file(upload:UploadFile) -> tuple[str,int]:
     
     except Exception:
         destination.unlink(missing_ok=True)
+        raise
         
         
 def delete_uploaded_file(storage_key:str)-> None:
@@ -71,7 +72,7 @@ def delete_uploaded_file(storage_key:str)-> None:
     
     # Prevent a storage key from targeting files outside the upload directory.
     
-    if file_path.parent != storage_key:
+    if file_path.parent != storage_root:
         raise ValueError("Invalid storage key")
     
     file_path.unlink(missing_ok=True)

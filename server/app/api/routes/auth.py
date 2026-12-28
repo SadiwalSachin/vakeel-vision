@@ -30,6 +30,8 @@ def register_user(
     session: Session = Depends(get_session),
 ):
     normalized_email = payload.email.strip().lower()
+    
+    print("Session:", session)
 
     try:
         statement = select(User).where(User.email == normalized_email)

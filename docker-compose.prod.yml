@@ -35,7 +35,7 @@ services:
       context: ./client
       dockerfile: Dockerfile.prod
       args:
-        NEXT_PUBLIC_API_BASE_URL: https://api-vakeel-vision.boardify.space
+        NEXT_PUBLIC_API_BASE_URL: https://api-vakeel-vision.sachinsadiwal.in
 
     restart: unless-stopped
 
